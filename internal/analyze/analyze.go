@@ -26,6 +26,10 @@ type Finding struct {
 	Path  string `json:"path"`
 	Kind  Kind   `json:"-"`
 	Value any    `json:"value"`
+	// Suggestion is, for Unknown findings, the path of the closest key the
+	// chart defines at the same level (a likely typo fix), or "" if none
+	// is close enough.
+	Suggestion string `json:"suggestion,omitempty"`
 }
 
 // Options tunes the comparison.
@@ -87,7 +91,7 @@ func (w *walker) walk(prefix string, segs []string, free bool, user, defaults ma
 		dv, exists := defaults[k]
 		if !exists {
 			if !childFree {
-				w.out = append(w.out, Finding{Path: path, Kind: Unknown, Value: uv})
+				w.out = append(w.out, Finding{Path: path, Kind: Unknown, Value: uv, Suggestion: suggest(prefix, k, defaults)})
 			}
 			continue
 		}

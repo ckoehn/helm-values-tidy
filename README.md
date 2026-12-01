@@ -104,7 +104,7 @@ Redundant (equal to chart default): 5
 
 Unknown (not defined by chart): 2
   legacyKey = 1
-  readinessProbe.peroidSeconds = 5
+  readinessProbe.peroidSeconds = 5  (did you mean readinessProbe.periodSeconds?)
 ```
 
 With `-o json` (shortened):
@@ -119,7 +119,11 @@ With `-o json` (shortened):
   ],
   "unknown": [
     { "path": "legacyKey", "value": 1 },
-    { "path": "readinessProbe.peroidSeconds", "value": 5 }
+    {
+      "path": "readinessProbe.peroidSeconds",
+      "value": 5,
+      "suggestion": "readinessProbe.periodSeconds"
+    }
   ]
 }
 ```
@@ -142,6 +146,9 @@ findings, and `1` on errors.
 - Lists are compared as a whole; order matters.
 - `1` and `1.0` are considered equal.
 - Keys containing dots are shown quoted, e.g. `podAnnotations["prometheus.io/scrape"]`.
+- An unknown key that is close to a key the chart defines at the same level (at most
+  two typos, transposed letters or a different case) comes with a suggestion:
+  `did you mean …?` in text output, a `suggestion` field in JSON.
 
 ### Free-form maps with defaults
 

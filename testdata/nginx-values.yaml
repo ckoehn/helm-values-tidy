@@ -13,7 +13,7 @@ nodeSelector:
 livenessProbe:
   periodSeconds: 10          # redundant
 readinessProbe:
-  peroidSeconds: 5           # unknown (typo)
+  peroidSeconds: 5           # unknown (typo, did you mean readinessProbe.periodSeconds?)
 service:
   type: LoadBalancer         # redundant
   ports:

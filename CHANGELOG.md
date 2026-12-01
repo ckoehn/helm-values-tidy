@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Unknown keys that are close to a key the chart defines at the same level show
+  a suggestion: `(did you mean …?)` in text output, a `suggestion` field in JSON.
+
 ## [0.1.0] - 2026-11-27
 
 ### Added

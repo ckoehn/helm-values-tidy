@@ -4,7 +4,7 @@ image:
   repository: nginx        # redundant
   tag: "1.25"              # redundant
   pullPolicy: Always       # changed
-  pulPolicy: Always        # unknown (typo)
+  pulPolicy: Always        # unknown (typo, did you mean image.pullPolicy?)
 podAnnotations:
   example.com/foo: bar     # free-form, ok
 nodeSelector:
@@ -20,9 +20,9 @@ db:
   enabled: true            # changed
   port: 5433               # redundant (parent override)
   user: admin              # redundant (subchart default)
-  password: secret         # unknown
+  password: secret         # unknown, no suggestion
   labels:
     app: child             # redundant
     team: data             # free-form via --free-form '*.labels', ok
-legacyKey: 1               # unknown
+legacyKey: 1               # unknown, no suggestion
 resources: null            # null removes default, skipped

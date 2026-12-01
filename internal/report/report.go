@@ -56,7 +56,11 @@ func section(w io.Writer, title string, fs []analyze.Finding) error {
 		return err
 	}
 	for _, f := range fs {
-		if _, err := fmt.Fprintf(w, "  %s = %s\n", f.Path, format(f.Value)); err != nil {
+		hint := ""
+		if f.Suggestion != "" {
+			hint = "  (did you mean " + f.Suggestion + "?)"
+		}
+		if _, err := fmt.Fprintf(w, "  %s = %s%s\n", f.Path, format(f.Value), hint); err != nil {
 			return err
 		}
 	}
