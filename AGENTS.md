@@ -11,7 +11,7 @@ against a chart's effective defaults and reports:
 - **Unknown** – keys the chart doesn't define
 
 ```
-helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] [--free-form PATH ...] CHART
+helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] [--free-form PATH ...] [--fail-on KINDS] CHART
 ```
 
 `CHART` can be a local directory, `.tgz`, `repo/name`, URL or `oci://…`.
@@ -73,7 +73,8 @@ Use the Makefile (`make help` lists everything):
   comparisons break.
 - Report data goes to stdout; anything else (download progress, warnings)
   goes to stderr so `-o json` stays parseable.
-- Findings don't change the exit code; only errors exit 1.
+- Findings don't change the exit code unless `--fail-on` is given (then they
+  exit 2); errors always exit 1.
 - Use the Helm **v3** SDK (`helm.sh/helm/v3`), even if the local `helm` CLI is v4.
 - Behaviour changes need a case in `internal/analyze/analyze_test.go` (table
   test) or `internal/defaults/defaults_test.go`, and `testdata/values.yaml`

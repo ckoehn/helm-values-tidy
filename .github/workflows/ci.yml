@@ -54,6 +54,17 @@ jobs:
       - name: Smoke test against bundled chart
         run: ./bin/helm-values-tidy -o json -f testdata/values.yaml testdata/parent
 
+      - name: Smoke test --fail-on exit code
+        run: |
+          set +e
+          ./bin/helm-values-tidy --fail-on unknown -f testdata/values.yaml testdata/parent
+          code=$?
+          set -e
+          if [ "$code" -ne 2 ]; then
+            echo "::error::expected exit code 2 with --fail-on unknown, got $code"
+            exit 1
+          fi
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

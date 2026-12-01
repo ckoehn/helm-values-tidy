@@ -2,9 +2,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/ckoehn/helm-values-tidy/internal/analyze"
 )
 
 func TestResolveVersion(t *testing.T) {
@@ -42,5 +48,69 @@ func TestRunPrintsVersion(t *testing.T) {
 		if !strings.HasPrefix(out.String(), "helm-values-tidy ") {
 			t.Errorf("run(%s) output = %q", flag, out.String())
 		}
+	}
+}
+
+func TestParseKinds(t *testing.T) {
+	tests := []struct {
+		in      []string
+		want    []analyze.Kind
+		wantErr bool
+	}{
+		{nil, []analyze.Kind{}, false},
+		{[]string{"unknown"}, []analyze.Kind{analyze.Unknown}, false},
+		{[]string{"Redundant", " unknown "}, []analyze.Kind{analyze.Redundant, analyze.Unknown}, false},
+		{[]string{"bogus"}, nil, true},
+		{[]string{"unknown", ""}, nil, true},
+	}
+	for _, tt := range tests {
+		got, err := parseKinds(tt.in)
+		if (err != nil) != tt.wantErr || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("parseKinds(%q) = %v, %v; want %v, err=%v", tt.in, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
+func TestRunFailOn(t *testing.T) {
+	clean := filepath.Join(t.TempDir(), "clean.yaml")
+	if err := os.WriteFile(clean, []byte("replicaCount: 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const mixed = "testdata/values.yaml" // has unknown and redundant values
+	tests := []struct {
+		name     string
+		args     []string
+		wantFail bool   // *findingsError (exit 2)
+		wantErr  bool   // any other error (exit 1)
+		wantMsg  string // substring of the findingsError message
+	}{
+		{"no flag", []string{"-f", mixed}, false, false, ""},
+		{"unknown", []string{"-f", mixed, "--fail-on", "unknown"}, true, false, "3 unknown"},
+		{"redundant", []string{"-f", mixed, "--fail-on", "redundant"}, true, false, "8 redundant"},
+		{"both comma", []string{"-f", mixed, "--fail-on", "unknown,redundant"}, true, false, "3 unknown, 8 redundant"},
+		{"both repeated", []string{"-f", mixed, "--fail-on", "redundant", "--fail-on", "unknown"}, true, false, "8 redundant, 3 unknown"},
+		{"json", []string{"-f", mixed, "-o", "json", "--fail-on", "unknown"}, true, false, "3 unknown"},
+		{"clean", []string{"-f", clean, "--fail-on", "unknown,redundant"}, false, false, ""},
+		{"bad kind", []string{"-f", mixed, "--fail-on", "bogus"}, false, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := run(append(tt.args, "--free-form", "nodeSelector", "--free-form", "*.labels", "testdata/parent"), &out)
+			var fe *findingsError
+			isFail := errors.As(err, &fe)
+			switch {
+			case isFail != tt.wantFail:
+				t.Fatalf("findingsError = %v, want %v (err: %v)", isFail, tt.wantFail, err)
+			case !isFail && (err != nil) != tt.wantErr:
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if isFail && !strings.Contains(fe.Error(), tt.wantMsg) {
+				t.Errorf("message %q doesn't contain %q", fe.Error(), tt.wantMsg)
+			}
+			if !tt.wantErr && !strings.Contains(out.String(), "parent@1.0.0") {
+				t.Errorf("report missing from stdout:\n%s", out.String())
+			}
+		})
 	}
 }

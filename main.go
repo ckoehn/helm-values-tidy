@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+	"strings"
 
 	flag "github.com/spf13/pflag"
 	"helm.sh/helm/v3/pkg/chartutil"
@@ -25,9 +26,58 @@ var version string
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
+		var fe *findingsError
+		if errors.As(err, &fe) {
+			fmt.Fprintln(os.Stderr, fe)
+			os.Exit(2)
+		}
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
+}
+
+// findingsError is returned by run when --fail-on matches a finding. It
+// makes the process exit with code 2 instead of 1.
+type findingsError struct{ msg string }
+
+func (e *findingsError) Error() string { return e.msg }
+
+// parseKinds validates the --fail-on values, ignoring case and surrounding
+// spaces.
+func parseKinds(values []string) ([]analyze.Kind, error) {
+	kinds := make([]analyze.Kind, 0, len(values))
+	for _, v := range values {
+		switch k := analyze.Kind(strings.ToLower(strings.TrimSpace(v))); k {
+		case analyze.Unknown, analyze.Redundant:
+			kinds = append(kinds, k)
+		default:
+			return nil, fmt.Errorf("--fail-on: unknown kind %q (want unknown or redundant)", v)
+		}
+	}
+	return kinds, nil
+}
+
+// checkFailOn returns a *findingsError if r has findings of any of kinds.
+func checkFailOn(kinds []analyze.Kind, r report.Report) error {
+	var parts []string
+	seen := map[analyze.Kind]bool{}
+	for _, k := range kinds {
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		n := len(r.Unknown)
+		if k == analyze.Redundant {
+			n = len(r.Redundant)
+		}
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, k))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return &findingsError{msg: fmt.Sprintf("found %s value(s) (--fail-on)", strings.Join(parts, ", "))}
 }
 
 func run(args []string, stdout io.Writer) error {
@@ -45,12 +95,14 @@ func run(args []string, stdout io.Writer) error {
 		repoURL    string
 		output     string
 		freeForm   []string
+		failOn     []string
 	)
 	fs.StringArrayVarP(&valueFiles, "values", "f", nil, "values `file` (repeatable, merged in order)")
 	fs.StringVar(&version, "version", "", "chart version constraint")
 	fs.StringVar(&repoURL, "repo", "", "chart repository `URL`")
 	fs.StringVarP(&output, "output", "o", "text", "output `format`: text or json")
 	fs.StringArrayVar(&freeForm, "free-form", nil, "treat `PATH` as a free-form map: keys at or below it are never unknown\n(repeatable, * matches one key, e.g. '*.labels')")
+	fs.StringSliceVar(&failOn, "fail-on", nil, "exit with code 2 if there are findings of `KINDS`:\nunknown, redundant (comma-separated or repeated)")
 	fs.BoolVarP(&printVer, "tool-version", "V", false, "print the helm-values-tidy version and exit")
 
 	if err := fs.Parse(args); err != nil {
@@ -72,6 +124,10 @@ func run(args []string, stdout io.Writer) error {
 	}
 	if output != "text" && output != "json" {
 		return fmt.Errorf("unknown output format %q", output)
+	}
+	kinds, err := parseKinds(failOn)
+	if err != nil {
+		return err
 	}
 	opts := analyze.Options{FreeForm: freeForm}
 	if err := opts.Validate(); err != nil {
@@ -97,10 +153,14 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 	r := report.New(c.Name()+"@"+c.Metadata.Version, findings)
+	write := report.WriteText
 	if output == "json" {
-		return report.WriteJSON(stdout, r)
+		write = report.WriteJSON
 	}
-	return report.WriteText(stdout, r)
+	if err := write(stdout, r); err != nil {
+		return err
+	}
+	return checkFailOn(kinds, r)
 }
 
 // toolVersion returns the version of this binary: the one set with -ldflags,

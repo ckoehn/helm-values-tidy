@@ -66,6 +66,8 @@ helm-values-tidy [flags] CHART
   -o, --output FMT      text (default) or json
       --free-form PATH  treat PATH as a free-form map: keys at or below it are
                         never unknown (repeatable, * matches one key)
+      --fail-on KINDS   exit with code 2 if there are findings of KINDS:
+                        unknown, redundant (comma-separated or repeated)
   -V, --tool-version    print the helm-values-tidy version and exit
 ```
 
@@ -131,6 +133,17 @@ With `-o json` (shortened):
 Report data goes to stdout and download progress to stderr, so the JSON output
 can be piped straight into `jq`. The exit code is `0` on success, regardless of
 findings, and `1` on errors.
+
+### Using in CI
+
+Add `--fail-on` to make findings fail the build. The report is still printed in
+full, followed by a one-line summary on stderr, and the exit code is `2`. Errors
+still exit with `1`, so a script can tell the two apart.
+
+```sh
+helm-values-tidy -f values.yaml --fail-on unknown ./my-chart            # typos and stale keys
+helm-values-tidy -f values.yaml --fail-on unknown,redundant ./my-chart  # also dead weight
+```
 
 ## How values are compared
 
