@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "image": { "$ref": "#/definitions/image" },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" }
+      }
+    },
+    "commonLabels": { "type": "object" },
+    "env": {
+      "type": "object",
+      "patternProperties": { "^[A-Z_][A-Z0-9_]*$": { "type": "string" } }
+    }
+  },
+  "definitions": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string" },
+        "tag": { "type": "string" },
+        "pullPolicy": { "type": "string" },
+        "digest": { "type": "string" }
+      }
+    }
+  }
+}

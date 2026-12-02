@@ -1,0 +1,24 @@
+# Values for `make demo-remote` (cert-manager, pinned via REMOTE_VERSION).
+# Its values.schema.json declares keys that values.yaml leaves out.
+replicaCount: 2              # changed
+replicaCont: 2               # unknown (typo, did you mean replicaCount?)
+image:
+  pullPolicy: IfNotPresent   # redundant
+  digest: sha256:0123abcd    # ok, declared only in the schema
+crds:
+  enabled: true              # changed
+  keep: true                 # redundant
+prometheus:
+  enabled: true              # redundant
+serviceAccount:
+  name: cert-manager         # ok, declared only in the schema
+podDnsPolicy: None           # ok, declared only in the schema
+podDnsPolcy: None            # unknown (typo, did you mean podDnsPolicy?, a schema-only key)
+http_proxy: http://proxy:3128  # ok, declared only in the schema
+podLabels:
+  team: platform             # free-form ({} default), ok
+nodeSelector:
+  kubernetes.io/os: linux    # redundant
+  disktype: ssd              # ok, open map in the schema (no --free-form needed)
+maxConcurrentChallenges: 60  # redundant
+legacyKey: 1                 # unknown, no suggestion

@@ -85,11 +85,12 @@ func TestRunFailOn(t *testing.T) {
 		wantMsg  string // substring of the findingsError message
 	}{
 		{"no flag", []string{"-f", mixed}, false, false, ""},
-		{"unknown", []string{"-f", mixed, "--fail-on", "unknown"}, true, false, "3 unknown"},
-		{"redundant", []string{"-f", mixed, "--fail-on", "redundant"}, true, false, "8 redundant"},
-		{"both comma", []string{"-f", mixed, "--fail-on", "unknown,redundant"}, true, false, "3 unknown, 8 redundant"},
-		{"both repeated", []string{"-f", mixed, "--fail-on", "redundant", "--fail-on", "unknown"}, true, false, "8 redundant, 3 unknown"},
-		{"json", []string{"-f", mixed, "-o", "json", "--fail-on", "unknown"}, true, false, "3 unknown"},
+		{"unknown", []string{"-f", mixed, "--fail-on", "unknown"}, true, false, "4 unknown"},
+		{"redundant", []string{"-f", mixed, "--fail-on", "redundant"}, true, false, "9 redundant"},
+		{"both comma", []string{"-f", mixed, "--fail-on", "unknown,redundant"}, true, false, "4 unknown, 9 redundant"},
+		{"both repeated", []string{"-f", mixed, "--fail-on", "redundant", "--fail-on", "unknown"}, true, false, "9 redundant, 4 unknown"},
+		{"json", []string{"-f", mixed, "-o", "json", "--fail-on", "unknown"}, true, false, "4 unknown"},
+		{"no schema", []string{"-f", mixed, "--no-schema", "--fail-on", "unknown"}, true, false, "9 unknown"},
 		{"clean", []string{"-f", clean, "--fail-on", "unknown,redundant"}, false, false, ""},
 		{"bad kind", []string{"-f", mixed, "--fail-on", "bogus"}, false, true, ""},
 	}

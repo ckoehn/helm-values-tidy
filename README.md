@@ -68,6 +68,7 @@ helm-values-tidy [flags] CHART
                         never unknown (repeatable, * matches one key)
       --fail-on KINDS   exit with code 2 if there are findings of KINDS:
                         unknown, redundant (comma-separated or repeated)
+      --no-schema       ignore the chart's values.schema.json
   -V, --tool-version    print the helm-values-tidy version and exit
 ```
 
@@ -89,43 +90,46 @@ Repository and registry credentials are read from your regular Helm configuratio
 
 ### Example
 
-Using [`testdata/nginx-values.yaml`](testdata/nginx-values.yaml) (this is what
-`make demo-remote` runs):
+Using [`testdata/cert-manager-values.yaml`](testdata/cert-manager-values.yaml)
+(this is what `make demo-remote` runs):
 
 ```console
-$ helm-values-tidy -f testdata/nginx-values.yaml --version 25.2.16 \
-    --free-form service.ports oci://registry-1.docker.io/bitnamicharts/nginx
-Chart: nginx@25.2.16
+$ helm-values-tidy -f testdata/cert-manager-values.yaml --version v1.21.3 \
+    oci://quay.io/jetstack/charts/cert-manager
+Chart: cert-manager@v1.21.3
 
 Redundant (equal to chart default): 5
-  containerPorts.http = 8080
-  image.repository = bitnami/nginx
-  livenessProbe.periodSeconds = 10
-  service.ports.http = 80
-  service.type = LoadBalancer
+  crds.keep = true
+  image.pullPolicy = IfNotPresent
+  maxConcurrentChallenges = 60
+  nodeSelector["kubernetes.io/os"] = linux
+  prometheus.enabled = true
 
-Unknown (not defined by chart): 2
+Unknown (not defined by chart): 3
   legacyKey = 1
-  readinessProbe.peroidSeconds = 5  (did you mean readinessProbe.periodSeconds?)
+  podDnsPolcy = None  (did you mean podDnsPolicy?)
+  replicaCont = 2  (did you mean replicaCount?)
 ```
+
+The file also sets keys such as `image.digest`, `podDnsPolicy` and
+`nodeSelector.disktype`. cert-manager's `values.yaml` doesn't define them, but its
+[values schema](#values-schema) does, so they aren't reported. With `--no-schema`
+they would show up as unknown.
 
 With `-o json` (shortened):
 
 ```json
 {
-  "chart": "nginx@25.2.16",
+  "chart": "cert-manager@v1.21.3",
   "redundant": [
-    { "path": "containerPorts.http", "value": 8080 },
-    { "path": "image.repository", "value": "bitnami/nginx" },
+    { "path": "crds.keep", "value": true },
+    { "path": "image.pullPolicy", "value": "IfNotPresent" },
     ...
   ],
   "unknown": [
     { "path": "legacyKey", "value": 1 },
-    {
-      "path": "readinessProbe.peroidSeconds",
-      "value": 5,
-      "suggestion": "readinessProbe.periodSeconds"
-    }
+    { "path": "podDnsPolcy", "value": "None", "suggestion": "podDnsPolicy" },
+    { "path": "replicaCont", "value": 2, "suggestion": "replicaCount" }
   ]
 }
 ```
@@ -153,6 +157,8 @@ helm-values-tidy -f values.yaml --fail-on unknown,redundant ./my-chart  # also d
 | Key doesn't exist in the chart defaults | Unknown |
 | Key below a default that is `{}` or `null` (e.g. `podAnnotations`, `nodeSelector`) | Ignored – free-form map |
 | Key at or below a `--free-form` path that the chart doesn't define | Ignored – free-form map |
+| Key not in the defaults but declared in the chart's `values.schema.json` | Ignored – keys below it are checked against the schema |
+| Key not in the defaults, in a map the schema leaves open | Ignored – free-form map |
 | Your value is `null` | Ignored – Helm's way of removing a default |
 | Map vs. scalar type mismatch | Ignored |
 
@@ -180,6 +186,27 @@ helm-values-tidy -f values.yaml --free-form nodeSelector --free-form '*.labels' 
   not `db.web.labels` or the top-level `labels`.
 - The flag can be repeated. A malformed path is an error.
 
+### Values schema
+
+If a chart ships a `values.schema.json`, it is used to recognize more keys. It
+can only remove Unknowns, never add them. Use `--no-schema` to ignore it.
+
+- Keys the schema declares (`properties`) aren't unknown, even if `values.yaml`
+  leaves them out (e.g. commented-out options). If the schema declares
+  properties below such a key, those are checked too.
+- A map is open, like a `--free-form` path, if its schema has
+  `additionalProperties` set to `true` or a schema, has `patternProperties`, or
+  declares no properties at all (e.g. `{"type": "object"}`). This also covers maps
+  with a non-empty default such as `nodeSelector: {kubernetes.io/os: linux}`.
+- A map whose schema lists `properties` but doesn't mention `additionalProperties`
+  is *not* treated as open. JSON Schema would allow extra keys there, but many
+  schemas leave the keyword out, and treating them as open would hide typos.
+- Local `$ref`s (`#/$defs/…`, `#/definitions/…`) are followed, and `allOf`,
+  `anyOf` and `oneOf` branches are combined. Remote `$ref`s are not downloaded.
+- Subchart schemas apply under the subchart's alias, like their values.
+- Values are not validated against the schema; `helm install` does that.
+- A schema that isn't valid JSON is skipped with a warning on stderr.
+
 ### Subcharts
 
 - Subchart values are checked under the dependency's alias (or name).
@@ -196,7 +223,7 @@ make check       # vet, lint, tests, gofmt check
 make test        # unit tests
 make cover       # tests with coverage summary
 make demo        # run against the bundled test chart (with DEMO_FLAGS)
-make demo-remote # run against a pinned bitnami/nginx (needs network)
+make demo-remote # run against a pinned cert-manager (needs network)
 make build       # binary in ./bin
 make snapshot    # release archives in ./dist (GoReleaser dry run)
 ```
@@ -207,10 +234,11 @@ expected result for each key when run with the `DEMO_FLAGS` from the Makefile
 (`--free-form nodeSelector --free-form '*.labels'`). Run `make demo DEMO_FLAGS=` to
 see the same file without them.
 
-`make demo-remote` checks `testdata/nginx-values.yaml` against
-`bitnami/nginx` pinned to `REMOTE_VERSION`, with `REMOTE_FLAGS`
-(`--free-form service.ports`). That file's comments describe the expected
-results for that chart version. When you bump `REMOTE_VERSION`, re-check them and the
+`make demo-remote` checks `testdata/cert-manager-values.yaml` against
+cert-manager pinned to `REMOTE_VERSION` (pulled from its OCI registry). Its
+schema declares many keys that its `values.yaml` leaves out, so it also shows
+the schema support. That file's comments describe the expected results for that
+chart version; add `REMOTE_FLAGS=--no-schema` to see the difference. When you bump `REMOTE_VERSION`, re-check them and the
 "Example" output above.
 
 See [CHANGELOG.md](CHANGELOG.md) for notable changes and

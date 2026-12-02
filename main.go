@@ -96,6 +96,7 @@ func run(args []string, stdout io.Writer) error {
 		output     string
 		freeForm   []string
 		failOn     []string
+		noSchema   bool
 	)
 	fs.StringArrayVarP(&valueFiles, "values", "f", nil, "values `file` (repeatable, merged in order)")
 	fs.StringVar(&version, "version", "", "chart version constraint")
@@ -103,6 +104,7 @@ func run(args []string, stdout io.Writer) error {
 	fs.StringVarP(&output, "output", "o", "text", "output `format`: text or json")
 	fs.StringArrayVar(&freeForm, "free-form", nil, "treat `PATH` as a free-form map: keys at or below it are never unknown\n(repeatable, * matches one key, e.g. '*.labels')")
 	fs.StringSliceVar(&failOn, "fail-on", nil, "exit with code 2 if there are findings of `KINDS`:\nunknown, redundant (comma-separated or repeated)")
+	fs.BoolVar(&noSchema, "no-schema", false, "ignore the chart's values.schema.json")
 	fs.BoolVarP(&printVer, "tool-version", "V", false, "print the helm-values-tidy version and exit")
 
 	if err := fs.Parse(args); err != nil {
@@ -146,6 +148,14 @@ func run(args []string, stdout io.Writer) error {
 	c, err := chartload.Load(fs.Arg(0), chartload.Options{Version: version, RepoURL: repoURL})
 	if err != nil {
 		return err
+	}
+
+	if !noSchema {
+		node, warns := defaults.Schema(c)
+		for _, w := range warns {
+			fmt.Fprintln(os.Stderr, "warning:", w)
+		}
+		opts.Schema = node
 	}
 
 	findings, err := analyze.Analyze(user, defaults.Build(c), opts)

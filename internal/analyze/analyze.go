@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/ckoehn/helm-values-tidy/internal/schema"
 )
 
 // Kind classifies a finding.
@@ -38,6 +40,10 @@ type Options struct {
 	// that are treated as free-form maps: keys at or below them are never
 	// reported as unknown. A "*" segment matches any single key.
 	FreeForm []string
+	// Schema is the structure declared by the chart's values.schema.json
+	// (nil for none). Keys it declares are never unknown, and maps it
+	// leaves open behave like FreeForm paths. It never adds findings.
+	Schema *schema.Node
 }
 
 // Validate reports the first malformed FreeForm path, if any.
@@ -69,7 +75,7 @@ func Analyze(user, defaults map[string]any, opts Options) ([]Finding, error) {
 		return nil, err
 	}
 	w := walker{patterns: patterns}
-	w.walk("", nil, false, user, defaults)
+	w.walk("", nil, false, user, defaults, opts.Schema)
 	sort.Slice(w.out, func(i, j int) bool { return w.out[i].Path < w.out[j].Path })
 	return w.out, nil
 }
@@ -79,7 +85,9 @@ type walker struct {
 	out      []Finding
 }
 
-func (w *walker) walk(prefix string, segs []string, free bool, user, defaults map[string]any) {
+// walk compares one level. free means keys at this level and below are
+// free-form; sch is the schema for this level (nil if unknown).
+func (w *walker) walk(prefix string, segs []string, free bool, user, defaults map[string]any, sch *schema.Node) {
 	for k, uv := range user {
 		path := join(prefix, k)
 		if uv == nil {
@@ -88,10 +96,19 @@ func (w *walker) walk(prefix string, segs []string, free bool, user, defaults ma
 		}
 		childSegs := append(segs[:len(segs):len(segs)], k)
 		childFree := free || matchAny(childSegs, w.patterns)
+		childSch := sch.Child(k)
 		dv, exists := defaults[k]
 		if !exists {
-			if !childFree {
-				w.out = append(w.out, Finding{Path: path, Kind: Unknown, Value: uv, Suggestion: suggest(prefix, k, defaults)})
+			switch {
+			case childSch != nil:
+				// Declared only in the schema: check below it if the
+				// schema says what belongs there.
+				if um, ok := uv.(map[string]any); ok && len(childSch.Props) > 0 {
+					w.walk(path, childSegs, childFree, um, nil, childSch)
+				}
+			case childFree || sch.IsOpen():
+			default:
+				w.out = append(w.out, Finding{Path: path, Kind: Unknown, Value: uv, Suggestion: suggest(prefix, k, defaults, sch)})
 			}
 			continue
 		}
@@ -106,7 +123,7 @@ func (w *walker) walk(prefix string, segs []string, free bool, user, defaults ma
 				}
 				continue
 			}
-			w.walk(path, childSegs, childFree, um, dm)
+			w.walk(path, childSegs, childFree, um, dm, childSch)
 		case reflect.DeepEqual(uv, dv):
 			w.out = append(w.out, Finding{Path: path, Kind: Redundant, Value: uv})
 		}

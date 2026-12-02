@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--fail-on KINDS` (`unknown`, `redundant`; comma-separated or repeated) makes
   the tool exit with code 2 when there are findings of those kinds, for use in CI.
   Errors still exit with code 1.
+- Use the chart's `values.schema.json` (and those of subcharts): keys it declares
+  are no longer reported as unknown even if `values.yaml` leaves them out, and maps
+  it leaves open (`additionalProperties`, `patternProperties`, or no properties)
+  are treated as free-form. The schema never adds findings. `--no-schema` turns
+  this off.
+
+### Changed
+
+- `make demo-remote` uses cert-manager (which has a values schema) instead of
+  bitnami/nginx.
 
 ## [0.1.0] - 2026-11-27
 

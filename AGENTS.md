@@ -11,7 +11,7 @@ against a chart's effective defaults and reports:
 - **Unknown** – keys the chart doesn't define
 
 ```
-helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] [--free-form PATH ...] [--fail-on KINDS] CHART
+helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] [--free-form PATH ...] [--fail-on KINDS] [--no-schema] CHART
 ```
 
 `CHART` can be a local directory, `.tgz`, `repo/name`, URL or `oci://…`.
@@ -22,12 +22,13 @@ helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] 
 | --- | --- |
 | `main.go` | Flag parsing (`spf13/pflag`, already a Helm dependency: `-x` short, `--long` long), merging `-f` files, wiring |
 | `internal/chartload` | Resolve and load a chart via the Helm v3 SDK (`action.ChartPathOptions.LocateChart`, `loader.Load`) |
-| `internal/defaults` | Build the effective default tree, including subcharts and globals |
+| `internal/defaults` | Build the effective default tree and the combined values schema, including subcharts and globals |
+| `internal/schema` | Parse a `values.schema.json` into declared keys and open maps (`schema.Node`); no validation |
 | `internal/analyze` | Recursive comparison producing sorted `Finding`s |
 | `internal/report` | Text and JSON rendering |
 | `testdata/parent` | Test chart with an aliased subchart (`child` as `db`) |
 | `testdata/values.yaml` | Values exercising every rule; comments mark expected results |
-| `testdata/nginx-values.yaml` | Values for `make demo-remote` (bitnami/nginx at `REMOTE_VERSION`); comments mark expected results |
+| `testdata/cert-manager-values.yaml` | Values for `make demo-remote` (cert-manager at `REMOTE_VERSION`, OCI); comments mark expected results |
 | `.goreleaser.yaml` | Prebuilt binaries for releases (linux/darwin/windows × amd64/arm64); `main.version` set via ldflags |
 | `.github/workflows/release.yml` | On `v*` tags: reruns `ci.yml`, runs GoReleaser, attests build provenance |
 | `scripts/release-notes.sh` | Extracts a version's `CHANGELOG.md` section as release notes |
@@ -40,10 +41,10 @@ Use the Makefile (`make help` lists everything):
 - `make test` / `make cover`
 - `make demo` – run against `testdata/parent` with `DEMO_FLAGS` (`--free-form`
   paths); output should match the comments in `testdata/values.yaml`
-- `make demo-remote` – run `testdata/nginx-values.yaml` against bitnami/nginx
-  pinned to `REMOTE_VERSION` (needs network); output should match that file's
-  comments. If you bump the version, re-check the comments and the README
-  "Example" section, which shows this output.
+- `make demo-remote` – run `testdata/cert-manager-values.yaml` against
+  cert-manager pinned to `REMOTE_VERSION` (needs network); output should match
+  that file's comments. If you bump the version, re-check the comments and the
+  README "Example" section, which shows this output.
 - `make build` – binary in `bin/`
 - `make snapshot` / `make release-check` – GoReleaser dry run into `dist/` /
   config validation (GoReleaser pinned via `GORELEASER_VERSION`, keep in sync
@@ -64,6 +65,15 @@ Use the Makefile (`make help` lists everything):
 - Subchart defaults live under the dependency alias (or name); parent values
   override them. Subchart `global`s are merged into top-level `global`
   (parent wins). Conditions/tags are deliberately **not** applied.
+- `values.schema.json` (`analyze.Options.Schema`, off with `--no-schema`) only
+  ever **removes** Unknowns, never adds findings. A key missing from the defaults
+  but declared in the schema's `properties` is not Unknown; if its schema has
+  properties, the keys below it are checked against them. At a level the schema
+  leaves open (`additionalProperties` true/schema, `patternProperties`, or a
+  property schema without `properties`), undeclared keys are ignored. A level
+  with `properties` and no `additionalProperties` is **not** open. Only local
+  `$ref`s are followed; `allOf`/`anyOf`/`oneOf` are merged. Subchart schemas sit
+  under the alias, and their `global`s are merged into top-level `global`.
 
 ## Conventions
 

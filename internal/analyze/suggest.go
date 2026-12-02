@@ -1,27 +1,39 @@
 package analyze
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/ckoehn/helm-values-tidy/internal/schema"
+)
 
 // maxSuggestDistance is the largest edit distance at which a defined key is
 // still suggested for an unknown one.
 const maxSuggestDistance = 2
 
-// suggest returns the path of the key in defaults that is closest to key,
-// or "" if none is close enough. Keys are compared case-insensitively. A
+// suggest returns the path of the key in defaults or declared by sch that is
+// closest to key, or "" if none is close enough. Keys are compared case-insensitively. A
 // candidate qualifies if its distance is at most maxSuggestDistance and less
 // than half the length of key, so short keys don't get arbitrary matches.
 // Ties go to the alphabetically first key.
-func suggest(prefix, key string, defaults map[string]any) string {
+func suggest(prefix, key string, defaults map[string]any, sch *schema.Node) string {
 	lk := strings.ToLower(key)
 	n := len([]rune(key))
 	best, bestDist := "", maxSuggestDistance+1
-	for cand := range defaults {
+	consider := func(cand string) {
 		d := distance(lk, strings.ToLower(cand))
 		if d*2 >= n {
-			continue
+			return
 		}
 		if d < bestDist || (d == bestDist && cand < best) {
 			best, bestDist = cand, d
+		}
+	}
+	for cand := range defaults {
+		consider(cand)
+	}
+	if sch != nil {
+		for cand := range sch.Props {
+			consider(cand)
 		}
 	}
 	if best == "" {

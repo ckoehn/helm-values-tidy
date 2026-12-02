@@ -16,11 +16,11 @@ GORELEASER ?= $(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION
 DEMO_FLAGS ?= --free-form nodeSelector --free-form '*.labels'
 
 # Remote chart used by `make demo-remote`. The version is pinned so the
-# expected results in testdata/nginx-values.yaml stay valid.
-REMOTE_CHART   ?= oci://registry-1.docker.io/bitnamicharts/nginx
-REMOTE_VERSION ?= 25.2.16
-REMOTE_VALUES  ?= testdata/nginx-values.yaml
-REMOTE_FLAGS   ?= --free-form service.ports
+# expected results in testdata/cert-manager-values.yaml stay valid.
+REMOTE_CHART   ?= oci://quay.io/jetstack/charts/cert-manager
+REMOTE_VERSION ?= v1.21.3
+REMOTE_VALUES  ?= testdata/cert-manager-values.yaml
+REMOTE_FLAGS   ?=
 
 .DEFAULT_GOAL := help
 

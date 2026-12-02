@@ -11,6 +11,8 @@ ports:
   - 80
   - 443
 extra: null
+env:
+  LOG_LEVEL: info
 global:
   region: eu
 db:

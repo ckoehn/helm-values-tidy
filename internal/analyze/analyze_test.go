@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/ckoehn/helm-values-tidy/internal/schema"
 )
 
 func parse(t *testing.T, s string) map[string]any {
@@ -136,5 +138,60 @@ func TestDistance(t *testing.T) {
 		if got := distance(tt.a, tt.b); got != tt.want {
 			t.Errorf("distance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
 		}
+	}
+}
+
+func TestAnalyzeSchema(t *testing.T) {
+	defaults := `
+image: {repository: nginx}
+resources: {}
+nodeSelector: {kubernetes.io/os: linux}
+labels: {app: x}
+`
+	sch, err := schema.Parse([]byte(`{
+  "properties": {
+    "image": {"properties": {"repository": {}, "digest": {"type": "string"}}},
+    "serviceAccount": {"properties": {"name": {"type": "string"}}},
+    "podDnsPolicy": {"type": "string"},
+    "commonLabels": {"type": "object"},
+    "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+    "resources": {"properties": {"limits": {}}, "additionalProperties": false},
+    "labels": {"properties": {"app": {}}}
+  }
+}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		user     string
+		want     []Finding
+		freeForm []string
+	}{
+		{"declared in schema only", `image: {digest: sha256:x}`, nil, nil},
+		{"top-level schema-only key", `podDnsPolicy: None`, nil, nil},
+		{"checked below a schema-only key", `serviceAccount: {name: a, nmae: b}`,
+			[]Finding{{"serviceAccount.nmae", Unknown, "b", "serviceAccount.name"}}, nil},
+		{"schema-only open map", `commonLabels: {team: a, deep: {x: 1}}`, nil, nil},
+		{"open in schema with non-empty default", `nodeSelector: {disktype: ssd}`, nil, nil},
+		{"open schema keeps redundant", `nodeSelector: {kubernetes.io/os: linux}`,
+			[]Finding{{`nodeSelector["kubernetes.io/os"]`, Redundant, "linux", ""}}, nil},
+		{"strict schema adds no unknowns under {} default", `resources: {limitz: {cpu: 1}}`, nil, nil},
+		{"closed schema still reports", `labels: {team: a}`, []Finding{{"labels.team", Unknown, "a", ""}}, nil},
+		{"free-form still applies", `labels: {team: a}`, nil, []string{"labels"}},
+		{"suggestion from schema key", `podDnsPolcy: None`,
+			[]Finding{{"podDnsPolcy", Unknown, "None", "podDnsPolicy"}}, nil},
+		{"undeclared still unknown", `legacyKey: 1`, []Finding{{"legacyKey", Unknown, float64(1), ""}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Analyze(parse(t, tt.user), parse(t, defaults), Options{FreeForm: tt.freeForm, Schema: sch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %#v\nwant %#v", got, tt.want)
+			}
+		})
 	}
 }

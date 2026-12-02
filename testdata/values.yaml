@@ -5,6 +5,7 @@ image:
   tag: "1.25"              # redundant
   pullPolicy: Always       # changed
   pulPolicy: Always        # unknown (typo, did you mean image.pullPolicy?)
+  digest: sha256:abc       # ok, declared in the schema (via $ref)
 podAnnotations:
   example.com/foo: bar     # free-form, ok
 nodeSelector:
@@ -16,13 +17,24 @@ extra:
 global:
   region: eu               # redundant
   storageClass: fast       # changed (subchart global)
+  clusterDomain: example   # ok, declared in the subchart schema
 db:
   enabled: true            # changed
   port: 5433               # redundant (parent override)
   user: admin              # redundant (subchart default)
   password: secret         # unknown, no suggestion
+  tls:
+    enabled: true          # ok, declared in the subchart schema
   labels:
     app: child             # redundant
     team: data             # free-form via --free-form '*.labels', ok
 legacyKey: 1               # unknown, no suggestion
 resources: null            # null removes default, skipped
+serviceAccount:            # declared only in the schema
+  name: app                # ok, declared in the schema
+  nmae: app                # unknown (typo, did you mean serviceAccount.name?)
+commonLabels:              # declared only in the schema, as an open map
+  team: web                # ok
+env:
+  LOG_LEVEL: info          # redundant
+  FOO: bar                 # ok, open map in the schema (patternProperties)
