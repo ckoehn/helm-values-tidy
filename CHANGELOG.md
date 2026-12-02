@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 ### Added
 
 - Unknown keys that are close to a key the chart defines at the same level show
@@ -53,5 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   long flags two (`--values`, `--output`, `--version`, `--repo`). Flags may also
   come after `CHART`.
 
-[Unreleased]: https://github.com/ckoehn/helm-values-tidy/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ckoehn/helm-values-tidy/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ckoehn/helm-values-tidy/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ckoehn/helm-values-tidy/releases/tag/v0.1.0

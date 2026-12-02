@@ -21,7 +21,7 @@ from the [releases page](https://github.com/ckoehn/helm-values-tidy/releases),
 unpack it and put `helm-values-tidy` somewhere on your `PATH`. For example:
 
 ```sh
-VERSION=0.1.0 OS=linux ARCH=amd64   # OS: linux or darwin, ARCH: amd64 or arm64
+VERSION=0.2.0 OS=linux ARCH=amd64   # OS: linux or darwin, ARCH: amd64 or arm64
 curl -fsSLO "https://github.com/ckoehn/helm-values-tidy/releases/download/v${VERSION}/helm-values-tidy_${VERSION}_${OS}_${ARCH}.tar.gz"
 tar -xzf "helm-values-tidy_${VERSION}_${OS}_${ARCH}.tar.gz" helm-values-tidy
 sudo install helm-values-tidy /usr/local/bin/
