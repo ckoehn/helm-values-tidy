@@ -11,7 +11,7 @@ against a chart's effective defaults and reports:
 - **Unknown** – keys the chart doesn't define
 
 ```
-helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] [--free-form PATH ...] [--fail-on KINDS] [--no-schema] CHART
+helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] [--free-form PATH ...] [--fail-on KINDS] [--no-schema] [-w] CHART
 ```
 
 `CHART` can be a local directory, `.tgz`, `repo/name`, URL or `oci://…`.
@@ -26,6 +26,7 @@ helm-values-tidy [-f values.yaml ...] [--version V] [--repo URL] [-o text|json] 
 | `internal/schema` | Parse a `values.schema.json` into declared keys and open maps (`schema.Node`); no validation |
 | `internal/analyze` | Recursive comparison producing sorted `Finding`s |
 | `internal/report` | Text and JSON rendering |
+| `internal/write` | `--write`: delete redundant keys from a values file line by line (`write.Remove`); `main.go` verifies the result before writing |
 | `testdata/parent` | Test chart with an aliased subchart (`child` as `db`) |
 | `testdata/values.yaml` | Values exercising every rule; comments mark expected results |
 | `testdata/cert-manager-values.yaml` | Values for `make demo-remote` (cert-manager at `REMOTE_VERSION`, OCI); comments mark expected results |
@@ -45,6 +46,8 @@ Use the Makefile (`make help` lists everything):
   cert-manager pinned to `REMOTE_VERSION` (needs network); output should match
   that file's comments. If you bump the version, re-check the comments and the
   README "Example" section, which shows this output.
+- `make demo-write` – run `--write` on a copy of `testdata/values.yaml` in `bin/`
+  and print the diff; it should remove exactly the lines marked `# redundant`
 - `make build` – binary in `bin/`
 - `make snapshot` / `make release-check` – GoReleaser dry run into `dist/` /
   config validation (GoReleaser pinned via `GORELEASER_VERSION`, keep in sync
@@ -80,7 +83,12 @@ Use the Makefile (`make help` lists everything):
 - All YAML is parsed with `sigs.k8s.io/yaml` (chart loader and
   `chartutil.ReadValuesFile` do this), so numbers are `float64` on both
   sides. Don't introduce another YAML parser for values, or int/float
-  comparisons break.
+  comparisons break. The one exception is `go.yaml.in/yaml/v3` in
+  `internal/write`, which is used only to find where keys are in the file
+  (line/column, style, anchors) and never to read values.
+- `--write` must never change anything but the removed keys: it deletes whole
+  lines, and `main.go` checks that the new file parses to the old values minus
+  the removed paths before writing (atomically). Keep that check.
 - Report data goes to stdout; anything else (download progress, warnings)
   goes to stderr so `-o json` stays parseable.
 - Findings don't change the exit code unless `--fail-on` is given (then they

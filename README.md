@@ -69,6 +69,8 @@ helm-values-tidy [flags] CHART
       --fail-on KINDS   exit with code 2 if there are findings of KINDS:
                         unknown, redundant (comma-separated or repeated)
       --no-schema       ignore the chart's values.schema.json
+  -w, --write           remove redundant values from the values file
+                        (needs exactly one -f)
   -V, --tool-version    print the helm-values-tidy version and exit
 ```
 
@@ -149,6 +151,33 @@ helm-values-tidy -f values.yaml --fail-on unknown ./my-chart            # typos 
 helm-values-tidy -f values.yaml --fail-on unknown,redundant ./my-chart  # also dead weight
 ```
 
+### Removing redundant values
+
+`-w` (`--write`) deletes the redundant values from the values file:
+
+```sh
+helm-values-tidy -w -f values.yaml ./my-chart
+git diff values.yaml   # review what was removed
+```
+
+- Only **redundant** values are removed. Unknown keys are left alone: they are
+  often typos that should be fixed, not deleted.
+- Only whole lines are deleted: the key, its value and the comment lines directly
+  above it. Everything else in the file stays exactly as it was, including
+  formatting, quoting, blank lines and other comments.
+- If every key of a map is removed, the map key goes too. An empty `image:`
+  would be `null`, which in Helm removes the chart's defaults.
+- Values that can't be removed by deleting lines are kept, with a note on stderr:
+  keys inside one-line flow maps (`image: {tag: "1.25"}`), and keys involving YAML
+  anchors, aliases or `<<` merge keys.
+- It needs exactly one `-f`. With several files, removing a key from one of them
+  could bring back a different value from another.
+- Before writing, the new file is parsed and compared with the old values minus
+  the removed keys. If anything else would change, the file is left untouched
+  and the tool exits with `1`.
+- The report printed to stdout (and `--fail-on`) describes the file *before* the
+  change. Commit first, or keep a copy, so you can review the result.
+
 ## How values are compared
 
 | Situation | Result |
@@ -224,6 +253,7 @@ make test        # unit tests
 make cover       # tests with coverage summary
 make demo        # run against the bundled test chart (with DEMO_FLAGS)
 make demo-remote # run against a pinned cert-manager (needs network)
+make demo-write  # run --write on a copy of testdata/values.yaml and show the diff
 make build       # binary in ./bin
 make snapshot    # release archives in ./dist (GoReleaser dry run)
 ```

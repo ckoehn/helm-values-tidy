@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"reflect"
 	"runtime/debug"
 	"strings"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/ckoehn/helm-values-tidy/internal/chartload"
 	"github.com/ckoehn/helm-values-tidy/internal/defaults"
 	"github.com/ckoehn/helm-values-tidy/internal/report"
+	"github.com/ckoehn/helm-values-tidy/internal/write"
 )
 
 // version is set at build time by release builds with
@@ -97,6 +100,7 @@ func run(args []string, stdout io.Writer) error {
 		freeForm   []string
 		failOn     []string
 		noSchema   bool
+		writeFile  bool
 	)
 	fs.StringArrayVarP(&valueFiles, "values", "f", nil, "values `file` (repeatable, merged in order)")
 	fs.StringVar(&version, "version", "", "chart version constraint")
@@ -105,6 +109,7 @@ func run(args []string, stdout io.Writer) error {
 	fs.StringArrayVar(&freeForm, "free-form", nil, "treat `PATH` as a free-form map: keys at or below it are never unknown\n(repeatable, * matches one key, e.g. '*.labels')")
 	fs.StringSliceVar(&failOn, "fail-on", nil, "exit with code 2 if there are findings of `KINDS`:\nunknown, redundant (comma-separated or repeated)")
 	fs.BoolVar(&noSchema, "no-schema", false, "ignore the chart's values.schema.json")
+	fs.BoolVarP(&writeFile, "write", "w", false, "remove redundant values from the values file (needs exactly one -f)")
 	fs.BoolVarP(&printVer, "tool-version", "V", false, "print the helm-values-tidy version and exit")
 
 	if err := fs.Parse(args); err != nil {
@@ -123,6 +128,9 @@ func run(args []string, stdout io.Writer) error {
 	}
 	if len(valueFiles) == 0 {
 		return errors.New("at least one values file (-f) is required")
+	}
+	if writeFile && len(valueFiles) != 1 {
+		return errors.New("--write needs exactly one values file (-f)")
 	}
 	if output != "text" && output != "json" {
 		return fmt.Errorf("unknown output format %q", output)
@@ -163,12 +171,17 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 	r := report.New(c.Name()+"@"+c.Metadata.Version, findings)
-	write := report.WriteText
+	render := report.WriteText
 	if output == "json" {
-		write = report.WriteJSON
+		render = report.WriteJSON
 	}
-	if err := write(stdout, r); err != nil {
+	if err := render(stdout, r); err != nil {
 		return err
+	}
+	if writeFile {
+		if err := removeRedundant(valueFiles[0], r.Redundant, os.Stderr); err != nil {
+			return err
+		}
 	}
 	return checkFailOn(kinds, r)
 }
@@ -204,4 +217,106 @@ func mergeOver(dst, src map[string]any) map[string]any {
 		dst[k] = sv
 	}
 	return dst
+}
+
+// removeRedundant deletes the redundant findings from file and reports what
+// it did to log. Before writing, it checks that the new file parses to the
+// old values minus exactly the removed paths; otherwise the file is left
+// unchanged and an error is returned.
+func removeRedundant(file string, redundant []analyze.Finding, log io.Writer) error {
+	src, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	paths := make([][]string, 0, len(redundant))
+	for _, f := range redundant {
+		segs, err := analyze.ParsePath(f.Path)
+		if err != nil {
+			return fmt.Errorf("internal error: finding path %q: %w", f.Path, err)
+		}
+		paths = append(paths, segs)
+	}
+	res, err := write.Remove(src, paths)
+	if err != nil {
+		return fmt.Errorf("--write %s: %w", file, err)
+	}
+	for _, k := range res.Kept {
+		_, _ = fmt.Fprintf(log, "%s: kept %s: %s\n", file, analyze.FormatPath(k.Path), k.Reason)
+	}
+	if len(res.Removed) == 0 {
+		_, err = fmt.Fprintf(log, "%s: nothing removed\n", file)
+		return err
+	}
+	if err := verifyRemoval(src, res); err != nil {
+		return fmt.Errorf("--write %s: %w; file left unchanged", file, err)
+	}
+	if err := writeAtomic(file, res.Out); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(log, "%s: removed %d redundant value(s)\n", file, len(res.Removed))
+	return err
+}
+
+// verifyRemoval checks that res.Out holds the values of src minus the
+// removed paths, with maps emptied by a removal removed too.
+func verifyRemoval(src []byte, res write.Result) error {
+	before, err := chartutil.ReadValues(src)
+	if err != nil {
+		return err
+	}
+	after, err := chartutil.ReadValues(res.Out)
+	if err != nil {
+		return fmt.Errorf("internal error: rewritten file doesn't parse: %w", err)
+	}
+	want := before.AsMap()
+	for _, p := range res.Removed {
+		deletePath(want, p)
+	}
+	if !reflect.DeepEqual(want, after.AsMap()) {
+		return errors.New("internal error: rewriting would change other values")
+	}
+	return nil
+}
+
+// deletePath removes path from m, and every map that becomes empty because
+// of it.
+func deletePath(m map[string]any, path []string) {
+	if len(path) == 1 {
+		delete(m, path[0])
+		return
+	}
+	child, ok := m[path[0]].(map[string]any)
+	if !ok {
+		return
+	}
+	deletePath(child, path[1:])
+	if len(child) == 0 {
+		delete(m, path[0])
+	}
+}
+
+// writeAtomic replaces file with data via a temporary file in the same
+// directory, keeping the file's permissions.
+func writeAtomic(file string, data []byte) error {
+	info, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+".tmp*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), file)
 }

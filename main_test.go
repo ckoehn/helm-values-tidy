@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ckoehn/helm-values-tidy/internal/analyze"
+	"github.com/ckoehn/helm-values-tidy/internal/report"
 )
 
 func TestResolveVersion(t *testing.T) {
@@ -113,5 +116,81 @@ func TestRunFailOn(t *testing.T) {
 				t.Errorf("report missing from stdout:\n%s", out.String())
 			}
 		})
+	}
+}
+
+// demoArgs are the flags `make demo` uses, so testdata/values.yaml's
+// comments apply.
+var demoArgs = []string{"--free-form", "nodeSelector", "--free-form", "*.labels", "testdata/parent"}
+
+func analyzeFile(t *testing.T, file string) report.Report {
+	t.Helper()
+	var out bytes.Buffer
+	if err := run(append([]string{"-o", "json", "-f", file}, demoArgs...), &out); err != nil {
+		t.Fatal(err)
+	}
+	var r report.Report
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestRunWrite(t *testing.T) {
+	src, err := os.ReadFile("testdata/values.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "values.yaml")
+	if err := os.WriteFile(file, src, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before := analyzeFile(t, file)
+
+	var out bytes.Buffer
+	if err := run(append([]string{"-w", "-f", file}, demoArgs...), &out); err != nil {
+		t.Fatal(err)
+	}
+	after := analyzeFile(t, file)
+	if len(after.Redundant) != 0 {
+		t.Errorf("redundant values left: %v", after.Redundant)
+	}
+	if !reflect.DeepEqual(after.Unknown, before.Unknown) {
+		t.Errorf("unknown changed:\n%v\nwant\n%v", after.Unknown, before.Unknown)
+	}
+
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every remaining line is unchanged from the original, in order, and only
+	// lines marked redundant were removed.
+	orig := strings.SplitAfter(string(src), "\n")
+	i := 0
+	for _, l := range strings.SplitAfter(string(got), "\n") {
+		for i < len(orig) && orig[i] != l {
+			if !strings.Contains(orig[i], "# redundant") {
+				t.Errorf("removed a line not marked redundant: %q", orig[i])
+			}
+			i++
+		}
+		if i == len(orig) {
+			t.Fatalf("line %q not in the original, or out of order", l)
+		}
+		i++
+	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o640 {
+		t.Errorf("permissions not kept: %v %v", info.Mode(), err)
+	}
+}
+
+func TestRunWriteNeedsOneFile(t *testing.T) {
+	for _, args := range [][]string{
+		{"-w", "testdata/parent"},
+		{"-w", "-f", "testdata/values.yaml", "-f", "testdata/values.yaml", "testdata/parent"},
+	} {
+		if err := run(args, io.Discard); err == nil || !strings.Contains(err.Error(), "values file") {
+			t.Errorf("run(%q) = %v, want a values-file error", args, err)
+		}
 	}
 }

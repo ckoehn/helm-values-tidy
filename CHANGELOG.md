@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it leaves open (`additionalProperties`, `patternProperties`, or no properties)
   are treated as free-form. The schema never adds findings. `--no-schema` turns
   this off.
+- `-w, --write` removes redundant values from the values file (exactly one `-f`).
+  It only deletes whole lines (the key, its value and its comment), removes maps
+  that end up empty, keeps keys in flow maps or involving YAML anchors (with a
+  note on stderr), and checks that no other value changes before writing.
 
 ### Changed
 

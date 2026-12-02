@@ -105,9 +105,9 @@ func TestParsePath(t *testing.T) {
 		{`a["x"]b`, nil, true},
 	}
 	for _, tt := range tests {
-		got, err := parsePath(tt.in)
+		got, err := ParsePath(tt.in)
 		if (err != nil) != tt.wantErr || !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("parsePath(%q) = %q, %v; want %q, err=%v", tt.in, got, err, tt.want, tt.wantErr)
+			t.Errorf("ParsePath(%q) = %q, %v; want %q, err=%v", tt.in, got, err, tt.want, tt.wantErr)
 		}
 	}
 }
@@ -193,5 +193,24 @@ labels: {app: x}
 				t.Errorf("got %#v\nwant %#v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestFormatPath(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"a", "a"},
+		{"a.b.c", "a.b.c"},
+		{`a["x.y"].b`, `a["x.y"].b`},
+		{`["x.y"]`, `["x.y"]`},
+		{`a["x"]["y z"]`, `a.x["y z"]`}, // plain keys are written without quotes
+	}
+	for _, tt := range tests {
+		segs, err := ParsePath(tt.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := FormatPath(segs); got != tt.want {
+			t.Errorf("FormatPath(ParsePath(%q)) = %q, want %q", tt.in, got, tt.want)
+		}
 	}
 }

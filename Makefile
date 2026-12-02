@@ -70,6 +70,13 @@ check: vet lint test ## Run vet, lint and tests (use before committing)
 demo: ## Run against the local test chart
 	$(GO) run . -f testdata/values.yaml $(DEMO_FLAGS) testdata/parent
 
+.PHONY: demo-write
+demo-write: ## Run --write on a copy of the test values and show the diff
+	@mkdir -p $(BIN_DIR)
+	cp testdata/values.yaml $(BIN_DIR)/values.yaml
+	$(GO) run . -w -f $(BIN_DIR)/values.yaml $(DEMO_FLAGS) testdata/parent >/dev/null
+	diff -u testdata/values.yaml $(BIN_DIR)/values.yaml || true
+
 .PHONY: demo-remote
 demo-remote: ## Run against a remote OCI chart with the test values (needs network)
 	$(GO) run . -f $(REMOTE_VALUES) --version $(REMOTE_VERSION) $(REMOTE_FLAGS) $(REMOTE_CHART)

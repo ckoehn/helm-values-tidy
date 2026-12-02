@@ -55,7 +55,7 @@ func (o Options) Validate() error {
 func (o Options) patterns() ([][]string, error) {
 	patterns := make([][]string, 0, len(o.FreeForm))
 	for _, p := range o.FreeForm {
-		segs, err := parsePath(p)
+		segs, err := ParsePath(p)
 		if err != nil {
 			return nil, fmt.Errorf("free-form path %q: %w", p, err)
 		}
@@ -148,9 +148,9 @@ outer:
 	return false
 }
 
-// parsePath splits a path in the syntax produced by join into its keys,
+// ParsePath splits a path in the syntax findings use into its keys,
 // e.g. `a["x.y"].b` into [a x.y b].
-func parsePath(s string) ([]string, error) {
+func ParsePath(s string) ([]string, error) {
 	var segs []string
 	for i := 0; ; {
 		var seg string
@@ -183,6 +183,16 @@ func parsePath(s string) ([]string, error) {
 			return nil, fmt.Errorf("unexpected %q at offset %d", s[i], i)
 		}
 	}
+}
+
+// FormatPath renders keys in the syntax findings use; it is the inverse of
+// ParsePath.
+func FormatPath(keys []string) string {
+	path := ""
+	for _, k := range keys {
+		path = join(path, k)
+	}
+	return path
 }
 
 var plainKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
